@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
+import threading
+import time
+from collections import OrderedDict
 from urllib.parse import urlencode
 from urllib.request import Request as URLRequest, urlopen
 
@@ -24,6 +28,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
 app = FastAPI(title="Sistema GPS", version="3.0")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
+logger = logging.getLogger(__name__)
+_search_cache: OrderedDict[tuple, tuple[float, list[dict]]] = OrderedDict()
+_search_cache_lock = threading.Lock()
+_SEARCH_CACHE_TTL_SECONDS = 180
+_SEARCH_CACHE_LIMIT = 256
 
 
 @app.on_event("startup")
@@ -152,17 +161,29 @@ def me(request: Request, session: Session = Depends(get_db)):
 @app.get("/api/search")
 def search_places(q: str = Query(min_length=3, max_length=160), lat: float | None = None, lon: float | None = None):
     """Búsqueda global con Photon/OpenStreetMap, sesgada hacia el mapa actual."""
+    query = q.strip()
+    cache_key = (query.casefold(), round(lat, 2) if lat is not None else None, round(lon, 2) if lon is not None else None)
+    now = time.monotonic()
+    with _search_cache_lock:
+        cached = _search_cache.get(cache_key)
+        if cached and now - cached[0] < _SEARCH_CACHE_TTL_SECONDS:
+            _search_cache.move_to_end(cache_key)
+            return list(cached[1])
+        if cached:
+            del _search_cache[cache_key]
+
     # Photon rechaza "es" (el servidor público solo declara algunos idiomas).
     # Omitir lang deja que Photon responda en el idioma local de cada resultado.
-    params = {"q": q.strip(), "limit": 8}
+    params = {"q": query, "limit": 8}
     if lat is not None and lon is not None:
         params.update({"lat": lat, "lon": lon, "zoom": 13, "location_bias_scale": 0.25})
     url = "https://photon.komoot.io/api/?" + urlencode(params)
     try:
         request = URLRequest(url, headers={"User-Agent": "SistemaGPS-AnalisisAlgoritmos/3.0"})
-        with urlopen(request, timeout=8) as result:
+        with urlopen(request, timeout=12) as result:
             data = json.loads(result.read().decode("utf-8"))
     except Exception as exc:
+        logger.warning("Photon search request failed (%s)", type(exc).__name__)
         raise HTTPException(503, "La búsqueda de lugares no responde ahora. Inténtalo de nuevo.") from exc
     places = []
     for feature in data.get("features", []):
@@ -179,6 +200,11 @@ def search_places(q: str = Query(min_length=3, max_length=160), lat: float | Non
             if part and part != name and part not in detail:
                 detail.append(part)
         places.append({"name": name, "detail": ", ".join(detail), "label": ", ".join([name, *detail]), "lon": coords[0], "lat": coords[1]})
+    with _search_cache_lock:
+        _search_cache[cache_key] = (time.monotonic(), places)
+        _search_cache.move_to_end(cache_key)
+        while len(_search_cache) > _SEARCH_CACHE_LIMIT:
+            _search_cache.popitem(last=False)
     return places
 
 

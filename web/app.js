@@ -94,7 +94,8 @@ function placeRoute(data) {
 }
 function formatDuration(seconds){const minutes=Math.max(1,Math.round(seconds/60));return minutes>=60?`${Math.floor(minutes/60)} h ${minutes%60} min`:`${minutes} min`;}
 function setupAutocomplete(which,input,optionsBox) {
-  let timer=null, searchId=0, active=-1;
+  let timer=null, searchId=0, active=-1, pendingSearch=null;
+  const searchCache=new Map();
   function close(){optionsBox.classList.add('hidden');optionsBox.replaceChildren();input.setAttribute('aria-expanded','false');active=-1;}
   function showMessage(message){optionsBox.replaceChildren();const item=document.createElement('div');item.className='suggestion-status';item.textContent=message;optionsBox.append(item);optionsBox.classList.remove('hidden');input.setAttribute('aria-expanded','true');}
   function choose(item){updatePoint(which,{lat:item.lat,lon:item.lon},true,item.label);clearRoute();close();setStatus(`${item.label} seleccionado.`);$('mapHint').textContent=`${which==='origin'?'Origen':'Destino'} seleccionado`;}
@@ -110,14 +111,25 @@ function setupAutocomplete(which,input,optionsBox) {
   input.addEventListener('input',()=>{
     const query=input.value.trim();state[which]=null;state.labels[which]=null;clearRoute();
     const marker=pointMarker(which);if(hasMarker(marker))removeMarker(marker);
-    clearTimeout(timer);const id=++searchId;
+    clearTimeout(timer);pendingSearch?.abort();pendingSearch=null;const id=++searchId;
     if(query.length<3){close();return;}
     showMessage('Buscando lugares…');
     timer=setTimeout(async()=>{
-      const center=mapCenter();const params=new URLSearchParams({q:query,lat:center.lat,lon:center.lon});
-      try{const results=await api(`/api/search?${params.toString()}`);if(id===searchId&&input.value.trim()===query)render(results);}
+      const center=mapCenter();const key=`${query.toLocaleLowerCase()}|${center.lat.toFixed(2)}|${center.lon.toFixed(2)}`;
+      const cached=searchCache.get(key);
+      if(cached){if(id===searchId&&input.value.trim()===query)render(cached);return;}
+      const params=new URLSearchParams({q:query,lat:center.lat,lon:center.lon});
+      pendingSearch=new AbortController();
+      try{
+        const results=await api(`/api/search?${params.toString()}`,{signal:pendingSearch.signal});
+        if(id===searchId&&input.value.trim()===query){
+          searchCache.set(key,results);if(searchCache.size>40)searchCache.delete(searchCache.keys().next().value);
+          render(results);
+        }
+      }
       catch(error){if(id===searchId){showMessage(error.message);}}
-    },350);
+      finally{if(id===searchId)pendingSearch=null;}
+    },650);
   });
   input.addEventListener('keydown',event=>{
     const options=[...optionsBox.querySelectorAll('.suggestion')];
