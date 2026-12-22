@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f4ef"><title>GPS — Buscador rutas optimizadas</title>
+  <link rel="preconnect" href="https://unpkg.com"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/styles.css?v=ui-2">
+</head>
+<body>
+  <main class="app-shell">
+    <aside class="sidebar">
+      <button id="sheetHandle" class="sheet-handle" type="button" aria-label="Abrir panel de rutas" aria-expanded="false"><span></span></button>
+      <header class="brand"><span class="brand-mark">GPS</span><div class="brand-name"><strong>GPS</strong><small>Buscador rutas optimizadas</small></div><button id="accountBtn" class="account-button"><span class="avatar">◌</span><span id="accountLabel">Ingresar</span><span>↗</span></button><button id="menuClose" class="icon-button mobile-only" aria-label="Cerrar">×</button></header>
+      <section class="route-form">
+        <label>DESDE</label><div class="search-field"><div class="input-row"><span class="dot green"></span><input id="origin" placeholder="Mi ubicación o busca un lugar" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="originOptions"><button id="locate" title="Usar mi ubicación GPS">◎</button></div><div id="originOptions" class="suggestions hidden" role="listbox"></div></div>
+        <div class="route-stem"></div>
+        <label>HASTA</label><div class="search-field"><div class="input-row"><span class="dot coral"></span><input id="destination" placeholder="Buscar lugar o dirección" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="destinationOptions"><button id="pickDest" title="Elegir en el mapa">⌖</button></div><div id="destinationOptions" class="suggestions hidden" role="listbox"></div></div>
+        <div class="mode-row"><label for="modeSelect">MEDIO</label><select id="modeSelect"><option value="WALK">A pie</option><option value="BICYCLE">Bicicleta</option><option value="DRIVE">Vehículo</option></select></div>
+        <div class="route-actions"><button class="button primary" id="routeBtn">Buscar ruta <span>→</span></button><button class="button icon-button" id="swap" title="Intercambiar">⇅</button></div>
+        <p class="hint" id="status">Elige un punto de partida y un destino.</p>
+      </section>
+      <section id="routeSummary" class="route-summary hidden"><div><strong id="distance">—</strong><span>distancia</span></div><div><strong id="duration">—</strong><span>tiempo estimado</span></div><p id="algorithmInfo" class="algorithm-info"></p><p class="route-caution">La cobertura peatonal y ciclista depende de los datos cartográficos disponibles.</p><ol id="directions" class="directions"></ol><button id="share" class="button outline">Compartir ruta ↗</button></section>
+      <section class="places-section"><div class="section-title"><h2>Lugares guardados</h2><button id="addPlace" class="text-button">+ Añadir</button></div><p class="hint">Guarda sitios y activa avisos de proximidad.</p><div id="places" class="places-list"><div class="empty">Los lugares que agregues aparecerán aquí.</div></div></section>
+      <footer class="sidebar-footer"><div class="attribution">Mapa © OpenStreetMap contributors</div></footer>
+    </aside>
+    <section class="map-wrap"><div id="map"></div><div class="map-top"><button id="menuOpen" class="icon-button mobile-only" aria-label="Abrir menú">☰</button><div class="map-pill"><span class="live-dot"></span><span id="mapProvider">Cargando mapa…</span></div><div class="map-controls"><button id="zoomIn" class="icon-button">+</button><button id="zoomOut" class="icon-button">−</button></div></div><div class="map-bottom"><span id="mapHint">Haz clic en el mapa para elegir el destino</span><button id="manualOrigin" class="map-action">Fijar origen manual</button></div></section>
+  </main>
+  <dialog id="accountDialog" class="dialog"><form id="accountForm"><button class="dialog-close" id="accountClose" type="button" aria-label="Cerrar">×</button><p class="eyebrow">TU CUENTA</p><h2 id="accountTitle">Inicia sesión</h2><p class="muted">Guarda tus lugares favoritos en todos tus dispositivos.</p><label id="nameLabel" class="hidden">Nombre<input id="nameInput" autocomplete="name"></label><label id="emailLabel">Correo<input id="emailInput" type="email" required autocomplete="email"></label><label id="passwordLabel">Contraseña<input id="passwordInput" type="password" minlength="8" required autocomplete="current-password"></label><button class="button primary" id="authSubmit" type="submit">Entrar</button><button class="text-button" id="authToggle" type="button">Crear una cuenta</button><button class="text-button hidden" id="logout" type="button">Cerrar sesión</button></form></dialog>
+  <dialog id="shareDialog" class="dialog"><div class="share-dialog"><button class="dialog-close" id="shareClose" aria-label="Cerrar">×</button><p class="eyebrow">RUTA COMPARTIDA</p><h2>Envía este enlace</h2><p class="muted">Quien lo abra verá la ruta guardada, su distancia y las indicaciones.</p><label for="shareUrl">Enlace</label><input id="shareUrl" class="share-url" readonly><button id="copyShare" class="button primary" type="button">Copiar enlace</button><a id="openShare" class="text-button" target="_blank" rel="noopener noreferrer">Abrir enlace</a></div></dialog>
+  <dialog id="placeDialog" class="dialog"><form id="placeForm" method="dialog"><button class="dialog-close" id="placeClose" type="button" aria-label="Cerrar">×</button><p class="eyebrow">EN EL MAPA</p><h2>Agregar lugar importante</h2><p class="muted">Al acercarte recibirás un aviso de proximidad.</p><label>Nombre<input id="placeName" maxlength="120" required></label><label>Descripción<textarea id="placeDescription" maxlength="1000" rows="3"></textarea></label><label>Radio de aviso<select id="placeRadius"><option value="30">30 metros</option><option value="50" selected>50 metros</option><option value="100">100 metros</option><option value="250">250 metros</option></select></label><button class="button primary" type="submit">Guardar lugar</button></form></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="/static/app.js?v=ui-2"></script>
+</body></html>
