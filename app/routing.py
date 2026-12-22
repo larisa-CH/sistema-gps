@@ -16,6 +16,9 @@ from fastapi import HTTPException
 
 ox.settings.use_cache = True
 ox.settings.log_console = False
+# En hospedaje gratuito, no dejar la consulta a Overpass bloqueada por varios minutos.
+# Si no entrega el grafo a tiempo, calculate_route usa el respaldo público OSRM.
+ox.settings.requests_timeout = 25
 MAX_GRAPHS = 3
 MAX_LOCAL_BBOX_DEG = 0.20
 _graphs: OrderedDict[tuple[float | str, ...], nx.MultiDiGraph] = OrderedDict()

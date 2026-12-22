@@ -6,10 +6,14 @@ let toastTimer;
 function toast(text) { const el=$('toast'); el.textContent=text; el.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.remove('show'),3300); }
 function setStatus(text) { $('status').textContent=text; }
 async function api(url, options={}) {
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+  const {signal,timeoutMs=15000,...requestOptions}=options;
+  const controller=new AbortController();
+  const abortFromCaller=()=>controller.abort();
+  if(signal?.aborted)controller.abort();
+  else signal?.addEventListener('abort',abortFromCaller,{once:true});
+  const timeout=setTimeout(()=>controller.abort(),timeoutMs);
   try{
-    const {signal,...requestOptions}=options;
-    const response=await fetch(url,{...requestOptions,signal:signal||controller.signal,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+    const response=await fetch(url,{...requestOptions,signal:controller.signal,headers:{'Content-Type':'application/json',...(options.headers||{})}});
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.detail||'No se pudo completar la solicitud.');
     return data;
@@ -17,7 +21,7 @@ async function api(url, options={}) {
     if(error.name==='AbortError')throw new Error('El servidor tardó demasiado. Intenta de nuevo.');
     if(error instanceof TypeError)throw new Error('No se pudo conectar con el servidor. Comprueba que la app esté en línea.');
     throw error;
-  }finally{clearTimeout(timeout);}
+  }finally{clearTimeout(timeout);signal?.removeEventListener('abort',abortFromCaller);}
 }
 function coordsText(point) { return `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`; }
 function addMarker(marker) { if(mapProvider==='google') marker.setMap(map); else marker.addTo(map); }
@@ -164,7 +168,7 @@ async function calculateRoute() {
   if(!state.origin || !state.destination) { toast('Indica el origen y el destino.'); return; }
   const mode=$('modeSelect').value;
   $('routeBtn').disabled=true; $('routeBtn').firstChild.textContent='Calculando…'; setStatus('Calculando la ruta óptima…');
-  try { const route=await api('/api/route',{method:'POST',body:JSON.stringify({origin:state.origin,destination:state.destination,mode,provider:'auto'})}); placeRoute(route); setStatus('Ruta lista. ¡Buen paseo!'); $('mapHint').textContent='Ruta calculada'; }
+  try { const route=await api('/api/route',{method:'POST',body:JSON.stringify({origin:state.origin,destination:state.destination,mode,provider:'auto'}),timeoutMs:90000}); placeRoute(route); setStatus('Ruta lista. ¡Buen paseo!'); $('mapHint').textContent='Ruta calculada'; }
   catch(err) { setStatus(err.message); toast(err.message); }
   finally { $('routeBtn').disabled=false; $('routeBtn').firstChild.textContent='Buscar ruta '; }
 }
