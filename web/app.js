@@ -96,6 +96,19 @@ function formatDuration(seconds){const minutes=Math.max(1,Math.round(seconds/60)
 function setupAutocomplete(which,input,optionsBox) {
   let timer=null, searchId=0, active=-1, pendingSearch=null;
   const searchCache=new Map();
+  async function searchPhotonFromBrowser(query,center,signal){
+    const params=new URLSearchParams({q:query,limit:'8',lat:center.lat,lon:center.lon,zoom:'13',location_bias_scale:'0.25'});
+    const response=await fetch(`https://photon.komoot.io/api/?${params}`,{signal,headers:{Accept:'application/json'}});
+    if(!response.ok)throw new Error(`Photon respondió ${response.status}`);
+    const data=await response.json();
+    return (data.features||[]).flatMap(feature=>{
+      const props=feature.properties||{},coords=feature.geometry?.coordinates||[];
+      if(coords.length!==2)return [];
+      const name=props.name||props.street||props.city||'Lugar',detail=[];
+      for(const part of [props.district,props.city,props.state,props.country])if(part&&part!==name&&!detail.includes(part))detail.push(part);
+      return [{name,detail:detail.join(', '),label:[name,...detail].join(', '),lon:coords[0],lat:coords[1]}];
+    });
+  }
   function close(){optionsBox.classList.add('hidden');optionsBox.replaceChildren();input.setAttribute('aria-expanded','false');active=-1;}
   function showMessage(message){optionsBox.replaceChildren();const item=document.createElement('div');item.className='suggestion-status';item.textContent=message;optionsBox.append(item);optionsBox.classList.remove('hidden');input.setAttribute('aria-expanded','true');}
   function choose(item){updatePoint(which,{lat:item.lat,lon:item.lon},true,item.label);clearRoute();close();setStatus(`${item.label} seleccionado.`);$('mapHint').textContent=`${which==='origin'?'Origen':'Destino'} seleccionado`;}
@@ -121,13 +134,18 @@ function setupAutocomplete(which,input,optionsBox) {
       const params=new URLSearchParams({q:query,lat:center.lat,lon:center.lon});
       pendingSearch=new AbortController();
       try{
-        const results=await api(`/api/search?${params.toString()}`,{signal:pendingSearch.signal});
+        let results;
+        try{
+          results=await api(`/api/search?${params.toString()}`,{signal:pendingSearch.signal});
+        }catch(error){
+          if(pendingSearch.signal.aborted)throw error;
+          results=await searchPhotonFromBrowser(query,center,pendingSearch.signal);
+        }
         if(id===searchId&&input.value.trim()===query){
           searchCache.set(key,results);if(searchCache.size>40)searchCache.delete(searchCache.keys().next().value);
           render(results);
         }
-      }
-      catch(error){if(id===searchId){showMessage(error.message);}}
+      }catch(error){if(id===searchId){showMessage(pendingSearch?.signal.aborted?'Búsqueda cancelada.':'No se pudo conectar al servicio de búsqueda. Inténtalo de nuevo.');}}
       finally{if(id===searchId)pendingSearch=null;}
     },650);
   });
